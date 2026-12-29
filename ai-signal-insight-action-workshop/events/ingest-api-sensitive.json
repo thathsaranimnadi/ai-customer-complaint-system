@@ -1,0 +1,10 @@
+{
+  "resource": "/complaints",
+  "path": "/complaints",
+  "httpMethod": "POST",
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": "{\"channel\":\"chat\",\"message\":\"My passport number and national ID details were exposed in your support thread.\"}",
+  "isBase64Encoded": false
+}

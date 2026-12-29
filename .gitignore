@@ -1,0 +1,14 @@
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+artifacts/
+**/artifacts/
+.env
+.env.*
+!.env.example
+.aws-sam/
+**/.aws-sam/
+.pytest_cache/
+*.py[cod]
+.DS_Store
