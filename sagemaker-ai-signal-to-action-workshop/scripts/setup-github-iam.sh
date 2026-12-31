@@ -7,7 +7,6 @@ if [[ "$#" != 1 || ! "$1" =~ $subject_pattern ]]; then
   echo "Usage: bash scripts/setup-github-iam.sh GITHUB_OIDC_SUBJECT_FOR_MAIN" >&2
   exit 2
 fi
-: "${AWS_PROFILE:?Set AWS_PROFILE to the teaching sandbox profile}"
 : "${AWS_REGION:?Set AWS_REGION to the teaching sandbox Region}"
 : "${WORKSHOP_ACCOUNT_ID:?Set WORKSHOP_ACCOUNT_ID to the approved teaching account ID}"
 export AWS_PAGER=""

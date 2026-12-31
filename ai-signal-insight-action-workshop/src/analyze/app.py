@@ -17,7 +17,11 @@ Return only one valid JSON object with these exact fields:
 - category: one of billing, service, delivery, technical, compliance, other
 - piiDetected: boolean
 - summary: concise summary, maximum 30 words
-- recommendedAction: concise action, maximum 20 words"""
+- recommendedAction: concise internal action for the support team, maximum 20 words
+- suggestedResponse: polite, empathetic customer-facing response, maximum 50 words
+
+Do not include personal information in generated text.
+Do not invent facts or promise unconfirmed resolutions."""
 
 s3_client = boto3.client("s3")
 dynamodb_resource = boto3.resource("dynamodb")
@@ -63,6 +67,23 @@ def validate_complaint_payload(complaint):
             raise ValueError(f"Complaint payload field '{field}' is missing or invalid")
 
 
+
+def redact_pii(message: str) -> tuple[str, bool]:
+    """Mask common PII patterns before sending complaint text to Bedrock."""
+    import re
+
+    patterns = [
+        (r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", "[REDACTED_EMAIL]"),
+        (r"(?<!\w)(?:\+?\d[\d .()/-]{7,}\d)(?!\w)", "[REDACTED_PHONE_OR_NUMBER]"),
+    ]
+
+    redacted = message
+    for pattern, replacement in patterns:
+        redacted = re.sub(pattern, replacement, redacted)
+
+    return redacted, redacted != message
+
+
 def analyze_message(message: str) -> dict:
     if not isinstance(message, str) or not message.strip():
         raise ValueError("Complaint message must be a non-empty string")
@@ -70,10 +91,15 @@ def analyze_message(message: str) -> dict:
     if _env_flag("FORCE_BEDROCK_FAILURE"):
         raise RuntimeError("Forced Bedrock failure for failure-mode demo")
 
-    if _env_flag("USE_MOCK_BEDROCK"):
-        return analyze_with_mock(message.strip())
+    redacted_message, pii_was_redacted = redact_pii(message.strip())
 
-    return analyze_with_bedrock_converse(message.strip())
+    if _env_flag("USE_MOCK_BEDROCK"):
+        result = analyze_with_mock(redacted_message)
+    else:
+        result = analyze_with_bedrock_converse(redacted_message)
+
+    result["piiDetected"] = result["piiDetected"] or pii_was_redacted
+    return result
 
 
 def analyze_with_mock(message: str) -> dict:
@@ -323,6 +349,7 @@ def build_mock_model_output(message, guardrail_status):
             "piiDetected": False,
             "summary": "Abusive complaint content detected and should be handled with care.",
             "recommendedAction": "Escalate for compliance review.",
+            "suggestedResponse": "We are sorry about your experience. Our team will review this matter carefully.",
         }
     elif guardrail_status in {"INTERVENED_PII", "INTERVENED_HARMFUL_AND_PII"}:
         output = {
@@ -332,6 +359,7 @@ def build_mock_model_output(message, guardrail_status):
             "piiDetected": True,
             "summary": "Sensitive personal data appears in the complaint message.",
             "recommendedAction": "Escalate and mask sensitive data.",
+            "suggestedResponse": "We are sorry for the inconvenience. Our team will review your complaint securely.",
         }
     elif "refund" in lowered or "charged" in lowered or "invoice" in lowered:
         output = {
@@ -341,6 +369,7 @@ def build_mock_model_output(message, guardrail_status):
             "piiDetected": False,
             "summary": "Customer reports a billing issue and wants a quick resolution.",
             "recommendedAction": "Route to billing support.",
+            "suggestedResponse": "We are sorry about the billing issue. Our billing team will review it and assist you.",
         }
     elif "late" in lowered or "delivery" in lowered or "package" in lowered:
         output = {
@@ -350,6 +379,7 @@ def build_mock_model_output(message, guardrail_status):
             "piiDetected": False,
             "summary": "Customer reports a delivery issue requiring follow-up.",
             "recommendedAction": "Check shipment status.",
+            "suggestedResponse": "We are sorry your delivery is delayed. Our team will check its status and assist you.",
         }
     else:
         output = {
@@ -359,6 +389,7 @@ def build_mock_model_output(message, guardrail_status):
             "piiDetected": False,
             "summary": "Customer reports a service issue and seeks quick resolution.",
             "recommendedAction": "Escalate to service support.",
+            "suggestedResponse": "We are sorry about the service issue. Our support team will look into it.",
         }
 
     return json.dumps(output)
@@ -456,6 +487,7 @@ def validate_analysis_schema(data: dict) -> dict:
     pii_detected = data.get("piiDetected")
     summary = data.get("summary")
     recommended_action = data.get("recommendedAction")
+    suggested_response = data.get("suggestedResponse")
 
     if not isinstance(pii_detected, bool):
         raise ValueError("'piiDetected' must be a boolean")
@@ -463,11 +495,16 @@ def validate_analysis_schema(data: dict) -> dict:
         raise ValueError("'summary' must be a non-empty string")
     if not isinstance(recommended_action, str) or not recommended_action.strip():
         raise ValueError("'recommendedAction' must be a non-empty string")
+    if not isinstance(suggested_response, str) or not suggested_response.strip():
+        raise ValueError("'suggestedResponse' must be a non-empty string")
 
     summary = summary.strip()
     recommended_action = recommended_action.strip()
+    suggested_response = suggested_response.strip()
+
     _validate_max_words(summary, 30, "summary")
     _validate_max_words(recommended_action, 20, "recommendedAction")
+    _validate_max_words(suggested_response, 50, "suggestedResponse")
 
     return {
         "sentiment": sentiment,
@@ -476,6 +513,7 @@ def validate_analysis_schema(data: dict) -> dict:
         "piiDetected": pii_detected,
         "summary": summary,
         "recommendedAction": recommended_action,
+        "suggestedResponse": suggested_response,
     }
 
 
@@ -548,6 +586,7 @@ def build_insight_item(complaint_id, submitted_at, complaint, analysis, s3_key):
         "piiDetected": analysis["piiDetected"],
         "summary": analysis["summary"],
         "recommendedAction": analysis["recommendedAction"],
+        "suggestedResponse": analysis["suggestedResponse"],
         "guardrailStatus": analysis.get("guardrailStatus", "UNKNOWN"),
         "guardrailTracePresent": bool(analysis.get("guardrailTracePresent", False)),
         "processingStatus": "ANALYZED",
@@ -568,6 +607,7 @@ def build_complaint_analyzed_detail(complaint_id, analysis, processed_at):
         "guardrailStatus": analysis.get("guardrailStatus", "UNKNOWN"),
         "guardrailTracePresent": bool(analysis.get("guardrailTracePresent", False)),
         "recommendedAction": analysis["recommendedAction"],
+        "suggestedResponse": analysis["suggestedResponse"],
         "processedAt": processed_at,
     }
     if analysis.get("bedrockStopReason"):

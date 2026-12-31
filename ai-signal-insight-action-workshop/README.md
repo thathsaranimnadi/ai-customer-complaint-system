@@ -219,3 +219,71 @@ sam delete --stack-name ai-signal-insight-action-workshop
 ```
 
 If stack deletion is blocked by a non-empty bucket, use the cleanup steps in [docs/costing.md](docs/costing.md).
+
+## Assignment-Specific Implementation
+
+This project extends the original workshop with additional customer complaint
+analysis, privacy protection, response generation, and failure handling.
+
+### AI Analysis Enhancements
+
+The AnalyzeFunction uses Amazon Bedrock Converse in live mode and deterministic
+mock responses in mock mode.
+
+The analysis output contains:
+- sentiment: positive, neutral, or negative
+- urgency: low, medium, or high
+- category: billing, service, delivery, technical, compliance, or other
+- piiDetected: whether personal information was detected
+- summary: a concise complaint summary
+- recommendedAction: an internal support-team action
+- suggestedResponse: a suggested customer-facing response
+
+### Privacy Protection
+
+Before complaint text is sent to Bedrock, the application attempts to redact
+email addresses and phone-number-like sequences.
+
+The application also marks the analysis as containing PII when redaction occurs.
+
+Important limitations:
+- This is pattern-based redaction, not comprehensive PII detection.
+- Names, physical addresses, and other identifiers may not be detected.
+- The original complaint is still retained in S3 by the existing ingestion
+  workflow. Redaction applies to text sent to Bedrock, not the stored source
+  complaint.
+
+### Output Validation and Guardrails
+
+The application validates the model response before accepting it. Validation
+checks the required fields, permitted enum values, Boolean PII flag, non-empty
+text fields, and maximum word limits.
+
+When a configured Bedrock Guardrail intervenes, the application avoids
+accepting the blocked model response and generates a controlled fallback
+analysis.
+
+Schema validation and Bedrock Guardrails provide different protections:
+schema validation checks output structure, while Guardrails provide
+content-safety filtering when configured.
+
+### Failure Handling
+
+AWS dependency failures, validation failures, and unexpected exceptions are
+logged. The application attempts to update the complaint processing status
+to FAILED_ANALYSIS and re-raises the exception.
+
+### Verification Performed
+
+The following checks were performed during development:
+
+- PII redaction of an email address and phone-number-like sequence.
+- PII-related mock guardrail intervention.
+- Normal billing complaint classification.
+- Generation of a suggested customer response.
+- Rejection of an invalid category.
+- Simulated Bedrock failure handling.
+- Python syntax checks for the analyze, action, and query Lambda functions.
+
+These checks used mock responses or local validation and do not, by themselves,
+demonstrate a successful live Bedrock invocation.

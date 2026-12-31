@@ -18,6 +18,7 @@ RESPONSE_FIELDS = [
     "piiDetected",
     "summary",
     "recommendedAction",
+    "suggestedResponse",
     "guardrailStatus",
     "actionMode",
     "shouldEscalate",

@@ -8,4 +8,8 @@ Use these exact fields:
 - category: one of billing, service, delivery, technical, compliance, other
 - piiDetected: boolean
 - summary: concise summary, maximum 30 words
-- recommendedAction: concise action, maximum 20 words
+- recommendedAction: concise internal action for the support team, maximum 20 words
+- suggestedResponse: a polite, empathetic response that can be sent to the customer, maximum 50 words
+
+Do not include personal information in the summary, recommendedAction, or suggestedResponse.
+Do not invent facts, promise refunds, or claim that an issue has been resolved unless the complaint explicitly confirms it.
