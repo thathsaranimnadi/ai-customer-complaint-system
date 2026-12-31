@@ -47,3 +47,17 @@ Consequently, successful live model registration, endpoint deployment, and live 
 ## 7. Conclusion
 
 The design demonstrates a separation between traditional machine learning classification and foundation-model-based language analysis. It also emphasizes evaluation gates, controlled deployment, privacy protection, output validation, automated testing, and transparent reporting of operational limitations.
+
+## 8. Model Registration and Release Criteria
+
+A trained model candidate must pass the evaluation step and meet the acceptance criteria configured in the SageMaker pipeline before it can be registered as an eligible candidate. Candidates that fail evaluation must not proceed to release. Model approval is a separate step before deployment. The deployment workflow accepts an approved model package ARN rather than deploying an unapproved candidate.
+
+The evaluation gate is intended to prevent an unsuitable model from being released. The configured evaluation result and model package approval status should be checked before deployment.
+
+## 9. Rollback Strategy and Verification
+
+If a newly deployed model causes errors or unacceptable prediction behaviour, the intended rollback procedure is to redeploy the previously approved and known-good model package using the deployment workflow. The previous model package ARN and deployment details should be retained so that the earlier release can be restored.
+
+After rollback, verify that the SageMaker endpoint is healthy, check the deployed model package and version, and send test requests to the inference endpoint. Confirm that valid requests return expected response fields and that invalid requests are rejected. Review endpoint logs and monitoring information for errors. The rollback is considered successful only after the previous release is confirmed active and inference checks pass.
+
+This rollback procedure is documented as the intended operational approach; a live rollback has not been demonstrated because the training quota prevented creation of an approved model package and deployed endpoint.
